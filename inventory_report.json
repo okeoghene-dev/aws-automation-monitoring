@@ -1,0 +1,46 @@
+{
+  "generated": "2026-04-05T21:23:22.001840",
+  "ec2_instances": [
+    {
+      "Name": "testserver",
+      "InstanceId": "i-08d4f98a0c653dc82",
+      "InstanceType": "t2.micro",
+      "State": "terminated",
+      "PublicIP": "None",
+      "PrivateIP": "None",
+      "LaunchTime": "2026-04-05 19:17"
+    },
+    {
+      "Name": "PretaShop-Server",
+      "InstanceId": "i-01c7622bd5c4e8dce",
+      "InstanceType": "t2.micro",
+      "State": "running",
+      "PublicIP": "44.218.163.128",
+      "PrivateIP": "172.31.71.140",
+      "LaunchTime": "2026-03-28 02:15"
+    }
+  ],
+  "s3_buckets": [
+    {
+      "Name": "cf-templates-c8f85pe04g53-us-east-1",
+      "CreationDate": "2026-04-05"
+    },
+    {
+      "Name": "oke-aws-backup-280826303901",
+      "CreationDate": "2026-04-05"
+    },
+    {
+      "Name": "three-tier-assets-okeoghene-jil",
+      "CreationDate": "2026-04-04"
+    }
+  ],
+  "rds_instances": [
+    {
+      "Identifier": "pretashop-db",
+      "Engine": "mysql 8.4.7",
+      "Class": "db.t3.micro",
+      "Status": "available",
+      "MultiAZ": false
+    }
+  ]
+}
