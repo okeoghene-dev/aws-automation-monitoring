@@ -1,0 +1,353 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Full DR Recovery Template — Two-Tier Web Infrastructure
+  Deploys complete environment including VPC, EC2, S3, Lambda,
+  CloudWatch alarm, SNS alerting, and backup bucket.
+  Author: Okeoghene Esosuakpo
+
+Parameters:
+  KeyPairName:
+    Description: Name of an existing EC2 Key Pair for SSH access
+    Type: AWS::EC2::KeyPair::KeyName
+
+  YourIPAddress:
+    Description: Your public IP address for SSH access (x.x.x.x/32)
+    Type: String
+    Default: 0.0.0.0/0
+
+  AlertEmail:
+    Description: Email address for CPU alarm notifications
+    Type: String
+    Default: jiloke15@gmail.com
+
+  CPUThreshold:
+    Description: CPU utilisation percentage to trigger alarm
+    Type: Number
+    Default: 80
+
+Resources:
+
+  # ── VPC ──────────────────────────────────────────────
+  TwoTierVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: dr-recovery-vpc
+
+  # ── INTERNET GATEWAY ─────────────────────────────────
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: dr-recovery-igw
+
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref TwoTierVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # ── SUBNETS ──────────────────────────────────────────
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref TwoTierVPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: dr-public-subnet-1
+
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref TwoTierVPC
+      CidrBlock: 10.0.3.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: dr-private-subnet-1
+
+  # ── ROUTE TABLES ─────────────────────────────────────
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref TwoTierVPC
+      Tags:
+        - Key: Name
+          Value: dr-public-route-table
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  # ── SECURITY GROUPS ───────────────────────────────────
+  WebServerSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web server security group
+      VpcId: !Ref TwoTierVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref YourIPAddress
+      Tags:
+        - Key: Name
+          Value: dr-sg-web
+
+  DatabaseSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Database security group
+      VpcId: !Ref TwoTierVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref WebServerSG
+      Tags:
+        - Key: Name
+          Value: dr-sg-db
+
+  # ── EC2 WEB SERVER ────────────────────────────────────
+  WebServerInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t2.micro
+      ImageId: !Sub >-
+        {{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}
+      KeyName: !Ref KeyPairName
+      SubnetId: !Ref PublicSubnet1
+      SecurityGroupIds:
+        - !Ref WebServerSG
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          yum update -y
+          yum install -y httpd
+          systemctl start httpd
+          systemctl enable httpd
+          echo "<h1>DR Recovery Environment Active</h1>
+          <p>Author: Okeoghene Esosuakpo</p>
+          <p>Stack: ${AWS::StackName}</p>
+          <p>Region: ${AWS::Region}</p>
+          <p>Recovered: $(date)</p>" > /var/www/html/index.html
+      Tags:
+        - Key: Name
+          Value: dr-web-server
+        - Key: Backup
+          Value: "true"
+        - Key: Environment
+          Value: dr
+
+  # ── IAM ROLE FOR EC2 ──────────────────────────────────
+  EC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'dr-ec2-role-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Tags:
+        - Key: Name
+          Value: dr-ec2-role
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2Role
+
+  # ── IAM ROLE FOR LAMBDA ───────────────────────────────
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'dr-lambda-role-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Tags:
+        - Key: Name
+          Value: dr-lambda-role
+
+  # ── LAMBDA FUNCTION ───────────────────────────────────
+  CPUAlertLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'cpu-alert-handler-${AWS::Region}'
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 30
+      Code:
+        ZipFile: |
+          import json
+          from datetime import datetime
+
+          def lambda_handler(event, context):
+              print(f"CPU Alert triggered at {datetime.now().isoformat()}")
+              print(f"Event: {json.dumps(event, indent=2)}")
+              if 'Records' in event:
+                  for record in event['Records']:
+                      if record.get('EventSource') == 'aws:sns':
+                          message = json.loads(record['Sns']['Message'])
+                          print(f"ALARM: {message.get('AlarmName')}")
+                          print(f"STATE: {message.get('NewStateValue')}")
+                          print(f"REASON: {message.get('NewStateReason')}")
+              return {
+                  'statusCode': 200,
+                  'body': json.dumps('Alert processed')
+              }
+      Tags:
+        - Key: Name
+          Value: dr-cpu-alert-handler
+
+  # ── SNS TOPIC ─────────────────────────────────────────
+  AlertSNSTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'dr-cpu-alerts-${AWS::Region}'
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+        - Protocol: lambda
+          Endpoint: !GetAtt CPUAlertLambda.Arn
+
+  # ── LAMBDA PERMISSION FOR SNS ─────────────────────────
+  LambdaSNSPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref CPUAlertLambda
+      Action: lambda:InvokeFunction
+      Principal: sns.amazonaws.com
+      SourceArn: !Ref AlertSNSTopic
+
+  # ── CLOUDWATCH ALARM ──────────────────────────────────
+  CPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'high-cpu-alert-${AWS::Region}'
+      AlarmDescription: Triggers when EC2 CPU exceeds threshold
+      MetricName: CPUUtilization
+      Namespace: AWS/EC2
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref CPUThreshold
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref WebServerInstance
+      AlarmActions:
+        - !Ref AlertSNSTopic
+      OKActions:
+        - !Ref AlertSNSTopic
+
+  # ── S3 STATIC ASSETS BUCKET ───────────────────────────
+  StaticAssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'dr-static-assets-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      Tags:
+        - Key: Name
+          Value: dr-static-assets
+
+  # ── S3 BACKUP BUCKET ──────────────────────────────────
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'dr-backups-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldBackups
+            Status: Enabled
+            ExpirationInDays: 30
+      Tags:
+        - Key: Name
+          Value: dr-backup-bucket
+
+# ── OUTPUTS ───────────────────────────────────────────
+Outputs:
+  WebServerPublicIP:
+    Description: Public IP of the recovered web server
+    Value: !GetAtt WebServerInstance.PublicIp
+
+  WebServerURL:
+    Description: URL to access the recovered web server
+    Value: !Sub 'http://${WebServerInstance.PublicDnsName}'
+
+  StaticAssetsBucket:
+    Description: S3 static assets bucket name
+    Value: !Ref StaticAssetsBucket
+
+  BackupBucket:
+    Description: S3 backup bucket name
+    Value: !Ref BackupBucket
+
+  LambdaFunction:
+    Description: CPU alert Lambda function name
+    Value: !Ref CPUAlertLambda
+
+  SNSTopic:
+    Description: SNS alert topic ARN
+    Value: !Ref AlertSNSTopic
+
+  CloudWatchAlarm:
+    Description: CloudWatch CPU alarm name
+    Value: !Ref CPUAlarm
+
+  VPCId:
+    Description: VPC ID
+    Value: !Ref TwoTierVPC
