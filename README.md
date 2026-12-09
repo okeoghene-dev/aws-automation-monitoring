@@ -84,7 +84,7 @@ The project description uses a five-minute CloudWatch alarm evaluation period ba
 Run the local tests with:
 
 ```bash
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests -t . -v
 ```
 
 The tests use mocks and temporary local files. They do not need AWS credentials and do not call AWS. They check the preview/confirmation gates, filename exclusions, inventory formatting, and SNS event parsing. These tests do not prove that AWS resources have been deployed or that an end-to-end alarm works.
