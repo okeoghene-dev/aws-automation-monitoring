@@ -40,7 +40,7 @@ and starts them every morning — saving ~65% on compute costs for
 non-production environments.
 
 ### Usage
-\`\`\`bash
+```bash
 # Check status (read-only)
 python ec2_scheduler.py status --tag-key Environment --tag-value dev
 
@@ -56,7 +56,7 @@ python ec2_scheduler.py start --tag-key Environment --tag-value dev --apply
 
 # Target a different environment
 python ec2_scheduler.py stop --tag-key Environment --tag-value staging
-\`\`\`
+```
 
 ### Sample output
 ==================================================
@@ -76,13 +76,13 @@ Previews files in a local folder before upload. Common secret-like filenames and
 Use this tool only for reviewed project files. Do not back up credentials, private keys, environment files, or sensitive personal data. Built-in filename filters are best-effort; inspect the preview for content that may contain secrets.
 
 ### Usage
-\`\`\`bash
+```bash
 # Preview selected files first (no AWS calls)
 python s3_backup.py "C:\path\to\folder" your-bucket-name
 
 # Upload only after reviewing the preview; then type UPLOAD your-bucket-name
 python s3_backup.py "C:\path\to\folder" your-bucket-name --apply
-\`\`\`
+```
 
 ### Verify backup from terminal
 ```bash
