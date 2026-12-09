@@ -31,8 +31,7 @@ all automated through code.
 ## Script 1 — EC2 Scheduler
 
 ### What it does
-Finds EC2 instances by tag and starts or stops them on command. 
-Eliminates manual console intervention for environment management.
+Lists EC2 instances by tag. `status` is read-only; `start` and `stop` preview target IDs by default and require `--apply` plus typed confirmation before changing instance state.
 
 ### Real world use case
 Development servers only need to run during business hours. 
@@ -41,19 +40,23 @@ and starts them every morning — saving ~65% on compute costs for
 non-production environments.
 
 ### Usage
-```bash
-# Check status of all dev instances
+\`\`\`bash
+# Check status (read-only)
 python ec2_scheduler.py status --tag-key Environment --tag-value dev
 
-# Stop all dev instances
+# Preview matching instances; no state change
 python ec2_scheduler.py stop --tag-key Environment --tag-value dev
 
-# Start all dev instances
+# Apply after reviewing the preview; type the exact action and IDs
+python ec2_scheduler.py stop --tag-key Environment --tag-value dev --apply
+
+# Start instances: preview first, then add --apply and confirm
 python ec2_scheduler.py start --tag-key Environment --tag-value dev
+python ec2_scheduler.py start --tag-key Environment --tag-value dev --apply
 
 # Target a different environment
 python ec2_scheduler.py stop --tag-key Environment --tag-value staging
-```
+\`\`\`
 
 ### Sample output
 ==================================================
@@ -67,23 +70,19 @@ testserver (i-08d4f98a0c653dc82) | t2.micro | running
 ## Script 2 — S3 Backup
 
 ### What it does
-Backs up any local folder to an S3 bucket with timestamped prefixes, 
-building a versioned backup history automatically. Creates the bucket 
-if it does not already exist.
+Previews files in a local folder before upload. Common secret-like filenames and directories are excluded; uploads require `--apply` and typed confirmation. Files are written under a timestamped S3 prefix. Filename filters cannot detect secrets inside ordinary files, so review the preview.
 
 ### Real world use case
-Automated nightly backup of application config files, environment 
-variables, SSL certificates, and business documents — anything critical 
-that lives outside version control. If a server is lost, recovery is 
-fast: pull the latest timestamped backup from S3.
+Use this tool only for reviewed project files. Do not back up credentials, private keys, environment files, or sensitive personal data. Built-in filename filters are best-effort; inspect the preview for content that may contain secrets.
 
 ### Usage
-```bash
+\`\`\`bash
+# Preview selected files first (no AWS calls)
 python s3_backup.py "C:\path\to\folder" your-bucket-name
 
-# Example
-python s3_backup.py "C:\Users\user\Documents\projects" oke-backup-280826303901
-```
+# Upload only after reviewing the preview; then type UPLOAD your-bucket-name
+python s3_backup.py "C:\path\to\folder" your-bucket-name --apply
+\`\`\`
 
 ### Verify backup from terminal
 ```bash
