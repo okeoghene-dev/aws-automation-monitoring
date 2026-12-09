@@ -82,6 +82,8 @@ class ECSchedulerTests(unittest.TestCase):
                 }]
             }]
         }
+        client.start_instances.return_value = {"StartingInstances": []}
+        client.stop_instances.return_value = {"StoppingInstances": []}
         return client
 
     @patch("ec2_scheduler.boto3.client")
