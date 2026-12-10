@@ -1,6 +1,8 @@
+import argparse
 import boto3
 import json
 from datetime import datetime
+from pathlib import Path
 
 def get_ec2_inventory(region='us-east-1'):
     """Get all EC2 instances and their details"""
@@ -52,12 +54,12 @@ def get_rds_inventory(region='us-east-1'):
         })
     return databases
 
-def print_report(ec2_instances, s3_buckets, rds_instances):
+def print_report(ec2_instances, s3_buckets, rds_instances, region='us-east-1'):
     """Print a formatted inventory report"""
     print(f"\n{'='*60}")
     print(f"  AWS RESOURCE INVENTORY REPORT")
     print(f"  Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"  Account: us-east-1")
+    print(f"  EC2/RDS region: {region}")
     print(f"{'='*60}\n")
 
     print(f"EC2 INSTANCES ({len(ec2_instances)} total)")
@@ -98,20 +100,41 @@ def print_report(ec2_instances, s3_buckets, rds_instances):
           f"{len(s3_buckets)} S3 | {len(rds_instances)} RDS")
     print(f"{'='*60}\n")
 
-if __name__ == '__main__':
-    print("Scanning AWS account...")
-    ec2 = get_ec2_inventory()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='AWS regional resource inventory')
+    parser.add_argument('--region', default='us-east-1',
+                        help='Region for EC2 and RDS queries (default: us-east-1)')
+    parser.add_argument('--output',
+                        help='Optional path for a live JSON report; omitted by default')
+    args = parser.parse_args(argv)
+
+    if args.output:
+        output_path = Path(args.output)
+        sample_path = Path(__file__).with_name('inventory_report.json')
+        if output_path.resolve() == sample_path.resolve():
+            parser.error('Refusing to overwrite the tracked synthetic sample; '
+                         'choose a separate output path.')
+
+    print('Querying EC2 and RDS in one region and listing S3 buckets...')
+    ec2 = get_ec2_inventory(args.region)
     s3 = get_s3_inventory()
-    rds = get_rds_inventory()
-    print_report(ec2, s3, rds)
-    
-    # Also save as JSON
-    report = {
-        'generated': datetime.now().isoformat(),
-        'ec2_instances': ec2,
-        's3_buckets': s3,
-        'rds_instances': rds
-    }
-    with open('inventory_report.json', 'w') as f:
-        json.dump(report, f, indent=2)
-    print("Report saved to inventory_report.json")
+    rds = get_rds_inventory(args.region)
+    print_report(ec2, s3, rds, args.region)
+
+    if args.output:
+        report = {
+            'generated': datetime.now().isoformat(),
+            'region': args.region,
+            'ec2_instances': ec2,
+            's3_buckets': s3,
+            'rds_instances': rds
+        }
+        output_path.write_text(json.dumps(report, indent=2), encoding='utf-8')
+        print(f'Report saved to {output_path}')
+    else:
+        print('No JSON file written. Pass --output with a separate filename '
+              'to save a live report.')
+
+
+if __name__ == '__main__':
+    main()
